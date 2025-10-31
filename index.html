@@ -4,8 +4,10 @@
   <meta charset="UTF-8" />
   <title>Qdeal — скидки</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <!-- Скрипт Telegram WebApp -->
+  <!-- Telegram -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Supabase -->
+  <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
   <style>
     body {
       margin: 0;
@@ -14,12 +16,9 @@
       background: #0f1215;
       color: #fff;
     }
-    h2 {
-      margin-top: 0;
-    }
+    h2 { margin-top: 0; }
     .user-box {
       background: #15191d;
-      border: 1px solid rgba(255,255,255,.03);
       border-radius: 14px;
       padding: 12px 14px;
       margin-bottom: 16px;
@@ -68,65 +67,113 @@
   </div>
 
   <h3>Партнёры</h3>
-  <div id="partners"></div>
+  <div id="partners">Загрузка партнёров...</div>
 
   <script>
-    // 1. Берём данные из Telegram
+    // 1. Telegram
     const tg = window.Telegram.WebApp;
-    tg.expand(); // растянуть на весь экран
+    tg.expand();
+    const tgUser = tg.initDataUnsafe?.user;
 
-    const userData = tg.initDataUnsafe?.user;
+    // 2. Supabase
+    const SUPABASE_URL = 'https://ydqdtxcrbxwnncukfmag.supabase.co';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlkcWR0eGNyYnh3bm5jdWtmbWFnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE4Njc2MzcsImV4cCI6MjA3NzQ0MzYzN30.JXG6Uc6FSEcqT0d1l6WHIjaZHYvKbUKRFnsQgpiz1M8';
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     const userBox = document.getElementById('user');
+    const partnersBox = document.getElementById('partners');
 
-    if (userData) {
+    // функция создаёт юзера, если его нет
+    async function ensureUser() {
+      if (!tgUser) {
+        userBox.innerHTML = 'Не удалось получить данные из Telegram. Открой через бота.';
+        return;
+      }
+
+      const telegramId = String(tgUser.id);
+
+      // пробуем получить
+      let { data: user, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', telegramId)
+        .maybeSingle();
+
+      if (error) {
+        console.error(error);
+      }
+
+      if (!user) {
+        // если нет — создаём
+        const { data: newUser, error: insertError } = await supabase
+          .from('users')
+          .insert({
+            id: telegramId,
+            full_name: tgUser.first_name + (tgUser.last_name ? ' ' + tgUser.last_name : ''),
+            username: tgUser.username || null,
+            subscription_until: null
+          })
+          .select()
+          .single();
+
+        if (insertError) {
+          console.error(insertError);
+          userBox.innerHTML = 'Ошибка при создании пользователя.';
+          return;
+        }
+
+        user = newUser;
+      }
+
+      // показываем юзера
+      const hasSub = user.subscription_until && new Date(user.subscription_until) > new Date();
+
       userBox.innerHTML = `
-        👋 Привет, <b>${userData.first_name}${userData.last_name ? ' ' + userData.last_name : ''}</b><br>
-        <small>ID: ${userData.id}</small><br>
-        <button class="btn" onclick="alert('Тут позже будет оплата подписки')">У меня нет подписки</button>
-      `;
-    } else {
-      userBox.innerHTML = `
-        Не получилось получить данные из Telegram.<br>
-        Открой через бота.
+        👋 Привет, <b>${user.full_name || 'гость'}</b><br>
+        Telegram ID: ${user.id}<br>
+        ${hasSub
+          ? `✅ Подписка активна до ${new Date(user.subscription_until).toLocaleDateString()}`
+          : `<button class="btn" onclick="alert('Пока вручную: напиши админу, оплата 5000 ₸')">Оформить подписку 5000 ₸</button>`
+        }
       `;
     }
 
-    // 2. Пока сделаем список партнёров прямо в коде
-    const partners = [
-      {
-        title: 'Автомойка «Clean City»',
-        address: 'Алматы, мкр. Думан',
-        discount: '-15% на все услуги',
-        conditions: 'Пн–Вс, 09:00–21:00'
-      },
-      {
-        title: 'Кофейня «BrewTime»',
-        address: 'Алматы, Самал-2',
-        discount: '-20% на напитки',
-        conditions: 'не суммируется с акциями'
-      },
-      {
-        title: 'СТО «TurboServis»',
-        address: 'Алматы, Рыскулова 123',
-        discount: '-10% на работы',
-        conditions: 'по подписке Qdeal'
+    async function loadPartners() {
+      const { data, error } = await supabase
+        .from('partners')
+        .select('*')
+        .eq('is_active', true)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error(error);
+        partnersBox.innerHTML = 'Ошибка загрузки партнёров';
+        return;
       }
-    ];
 
-    const partnersBox = document.getElementById('partners');
+      partnersBox.innerHTML = '';
 
-    partners.forEach((p) => {
-      const div = document.createElement('div');
-      div.className = 'partner';
-      div.innerHTML = `
-        <div class="partner-title">${p.title}</div>
-        <div class="partner-extra">${p.address}</div>
-        <div class="badge">${p.discount}</div>
-        <div class="partner-extra" style="margin-top:4px">${p.conditions}</div>
-      `;
-      partnersBox.appendChild(div);
-    });
+      data.forEach((p) => {
+        const el = document.createElement('div');
+        el.className = 'partner';
+        el.innerHTML = `
+          <div class="partner-title">${p.title}</div>
+          <div class="partner-extra">${p.address || ''}</div>
+          <div class="badge">${p.discount || 'скидка по подписке'}</div>
+          <div class="partner-extra" style="margin-top:4px">${p.conditions || ''}</div>
+        `;
+        partnersBox.appendChild(el);
+      });
+
+      if (!data.length) {
+        partnersBox.innerHTML = 'Пока нет активных партнёров.';
+      }
+    }
+
+    (async () => {
+      await ensureUser();
+      await loadPartners();
+    })();
   </script>
 </body>
 </html>
