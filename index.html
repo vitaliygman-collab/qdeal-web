@@ -157,130 +157,183 @@
   </div>
 
   <script>
-    // Telegram init
-    const tg = window.Telegram?.WebApp;
-    if (tg) tg.expand();
-    const tgUser = tg?.initDataUnsafe?.user || null;
+  // Telegram init
+  const tg = window.Telegram?.WebApp;
+  if (tg) tg.expand();
+  const tgUser = tg?.initDataUnsafe?.user || null;
 
-    // Supabase init
-    const SUPABASE_URL = 'https://ydqdtxcrbxwnncukfmag.supabase.co';
-    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlkcWR0eGNyYnh3bm5jdWtmbWFnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE4Njc2MzcsImV4cCI6MjA3NzQ0MzYzN30.JXG6Uc6FSEcqT0d1l6WHIjaZHYvKbUKRFnsQgpiz1M8';
-    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // Supabase init
+  const SUPABASE_URL = 'https://ydqdtxcrbxwnncukfmag.supabase.co';
+  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlkcWR0eGNyYnh3bm5jdWtmbWFnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE4Njc2MzcsImV4cCI6MjA3NzQ0MzYzN30.JXG6Uc6FSEcqT0d1l6WHIjaZHYvKbUKRFnsQgpiz1M8';
+  const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    const profileMain = document.getElementById('profile-main');
-    const avatar = document.getElementById('avatar');
-    const partnersBox = document.getElementById('partners');
+  const profileMain = document.getElementById('profile-main');
+  const avatar = document.getElementById('avatar');
+  const partnersBox = document.getElementById('partners');
 
-    async function ensureUser() {
-      if (!tgUser) {
-        // нет юзера из телеги — показываем заглушку, но не ломаемся
+  // будем хранить текущего юзера тут
+  let currentUser = null;
+
+  async function ensureUser() {
+    if (!tgUser) {
+      // нет юзера из телеги — не ломаемся
+      profileMain.innerHTML = `
+        Не удалось определить профиль в Telegram.<br>
+        <span class="profile-status">Откройте через бота (по inline-кнопке), чтобы активировать подписку.</span>
+      `;
+      return null;
+    }
+
+    const telegramId = String(tgUser.id);
+
+    // пробуем получить
+    let { data: user, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', telegramId)
+      .maybeSingle();
+
+    if (error) {
+      console.error(error);
+    }
+
+    if (!user) {
+      // создаём
+      const { data: newUser, error: insertError } = await supabase
+        .from('users')
+        .insert({
+          id: telegramId,
+          full_name: (tgUser.first_name || '') + (tgUser.last_name ? ' ' + tgUser.last_name : ''),
+          username: tgUser.username || null,
+          subscription_until: null
+        })
+        .select()
+        .single();
+
+      if (insertError) {
+        console.error(insertError);
         profileMain.innerHTML = `
-          Не удалось определить профиль в Telegram.<br>
-          <span class="profile-status">Откройте через бота, чтобы активировать подписку.</span>
+          ${tgUser.first_name || 'Пользователь'}<br>
+          <span class="profile-status">Не удалось сохранить профиль</span>
         `;
         return null;
       }
 
-      const telegramId = String(tgUser.id);
+      user = newUser;
+    }
 
-      // пробуем получить из БД
-      let { data: user, error } = await supabase
-        .from('users')
-        .select('*')
-        .eq('id', telegramId)
-        .maybeSingle();
+    currentUser = user;
+    renderProfile(user);
+    return user;
+  }
 
-      if (error) {
-        console.error(error);
+  function renderProfile(user) {
+    const name = user.full_name || tgUser?.first_name || 'Пользователь';
+    avatar.textContent = name.substring(0,1).toUpperCase();
+
+    const hasSub = user.subscription_until && new Date(user.subscription_until) > new Date();
+
+    profileMain.innerHTML = `
+      <div class="profile-name">${name}</div>
+      <div class="profile-status">Telegram ID: ${user.id}</div>
+      ${
+        hasSub
+          ? `<div class="status-pill">✅ Подписка активна до ${new Date(user.subscription_until).toLocaleDateString()}</div>
+             <button class="btn" style="margin-top:8px" onclick="extendSubscription()">Продлить на 30 дней</button>`
+          : `<button class="btn" onclick="extendSubscription()">Активировать на 30 дней (5000 ₸)</button>`
       }
+    `;
+  }
 
-      if (!user) {
-        // создаём
-        const { data: newUser, error: insertError } = await supabase
-          .from('users')
-          .insert({
-            id: telegramId,
-            full_name: (tgUser.first_name || '') + (tgUser.last_name ? ' ' + tgUser.last_name : ''),
-            username: tgUser.username || null,
-            subscription_until: null
-          })
-          .select()
-          .single();
+  // функция активации / продления
+  async function extendSubscription() {
+    if (!currentUser) {
+      alert('Не удалось определить пользователя. Открой через бота.');
+      return;
+    }
 
-        if (insertError) {
-          console.error(insertError);
-          profileMain.innerHTML = `
-            ${tgUser.first_name || 'Пользователь'}<br>
-            <span class="profile-status">Не удалось сохранить профиль</span>
-          `;
-          return null;
-        }
+    // считаем новую дату: сегодня + 30 дней
+    const now = new Date();
+    let newDate;
 
-        user = newUser;
-      }
+    // если подписка уже была в будущем — продляем от неё
+    if (currentUser.subscription_until && new Date(currentUser.subscription_until) > now) {
+      const old = new Date(currentUser.subscription_until);
+      old.setDate(old.getDate() + 30);
+      newDate = old;
+    } else {
+      now.setDate(now.getDate() + 30);
+      newDate = now;
+    }
 
-      // показываем профиль
-      const name = user.full_name || tgUser.first_name || 'Пользователь';
-      avatar.textContent = name.substring(0,1).toUpperCase();
+    // отправляем в Supabase
+    const { data, error } = await supabase
+      .from('users')
+      .update({ subscription_until: newDate.toISOString() })
+      .eq('id', currentUser.id)
+      .select()
+      .single();
 
-      const hasSub = user.subscription_until && new Date(user.subscription_until) > new Date();
+    if (error) {
+      console.error(error);
+      alert('Не удалось обновить подписку');
+      return;
+    }
 
-      profileMain.innerHTML = `
-        <div class="profile-name">${name}</div>
-        <div class="profile-status">Telegram ID: ${user.id}</div>
-        ${
-          hasSub
-            ? `<div class="status-pill">✅ Подписка активна до ${new Date(user.subscription_until).toLocaleDateString()}</div>`
-            : `<button class="btn" onclick="alert('Пока вручную: оплата 5000 ₸ и мы активируем')">Оформить подписку</button>`
-        }
+    // обновляем локально и перерисовываем
+    currentUser = data;
+    renderProfile(currentUser);
+    if (tg?.HapticFeedback) {
+      tg.HapticFeedback.impactOccurred('medium');
+    }
+  }
+
+  async function loadPartners() {
+    const { data, error } = await supabase
+      .from('partners')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error(error);
+      partnersBox.innerHTML = `
+        <div class="error-box">
+          Ошибка загрузки партнёров: ${error.message || 'неизвестно'}
+        </div>
       `;
-
-      return user;
+      return;
     }
 
-    async function loadPartners() {
-      const { data, error } = await supabase
-        .from('partners')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.error(error);
-        partnersBox.innerHTML = `
-          <div class="error-box">
-            Ошибка загрузки партнёров: ${error.message || 'неизвестно'}
-          </div>
-        `;
-        return;
-      }
-
-      if (!data.length) {
-        partnersBox.innerHTML = `<div class="profile-status">Пока нет партнёров.</div>`;
-        return;
-      }
-
-      partnersBox.innerHTML = '';
-      data.forEach((p) => {
-        const el = document.createElement('div');
-        el.className = 'partner';
-        el.innerHTML = `
-          <div class="partner-header">
-            <div>
-              <div class="partner-title">${p.title}</div>
-              <div class="partner-address">${p.address || ''}</div>
-            </div>
-            <div class="badge">${p.discount || 'скидка по подписке'}</div>
-          </div>
-          ${p.conditions ? `<div class="partner-conditions">${p.conditions}</div>` : ''}
-        `;
-        partnersBox.appendChild(el);
-      });
+    if (!data.length) {
+      partnersBox.innerHTML = `<div class="profile-status">Пока нет партнёров.</div>`;
+      return;
     }
 
-    (async () => {
-      await ensureUser();
-      await loadPartners();
-    })();
-  </script>
+    partnersBox.innerHTML = '';
+    data.forEach((p) => {
+      const el = document.createElement('div');
+      el.className = 'partner';
+      el.innerHTML = `
+        <div class="partner-header">
+          <div>
+            <div class="partner-title">${p.title}</div>
+            <div class="partner-address">${p.address || ''}</div>
+          </div>
+          <div class="badge">${p.discount || 'скидка по подписке'}</div>
+        </div>
+        ${p.conditions ? `<div class="partner-conditions">${p.conditions}</div>` : ''}
+      `;
+      partnersBox.appendChild(el);
+    });
+  }
+
+  // сделать функцию глобальной для onclick
+  window.extendSubscription = extendSubscription;
+
+  (async () => {
+    await ensureUser();
+    await loadPartners();
+  })();
+</script>
 </body>
 </html>
