@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Qdeal — скидки</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Скрипт Telegram WebApp -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: sans-serif;
+      background: #0f1215;
+      color: #fff;
+    }
+    h2 {
+      margin-top: 0;
+    }
+    .user-box {
+      background: #15191d;
+      border: 1px solid rgba(255,255,255,.03);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+    .partner {
+      background: #15191d;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      padding: 10px 12px;
+    }
+    .partner-title {
+      font-weight: 600;
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+    .partner-extra {
+      font-size: 12px;
+      opacity: .7;
+    }
+    .badge {
+      display: inline-block;
+      background: #25a56a;
+      color: #fff;
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      margin-top: 4px;
+    }
+    .btn {
+      width: 100%;
+      border: none;
+      background: #25a56a;
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 12px;
+      font-size: 15px;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h2>Qdeal — скидки Алматы</h2>
+  <div id="user" class="user-box">
+    Загрузка профиля...
+  </div>
+
+  <h3>Партнёры</h3>
+  <div id="partners"></div>
+
+  <script>
+    // 1. Берём данные из Telegram
+    const tg = window.Telegram.WebApp;
+    tg.expand(); // растянуть на весь экран
+
+    const userData = tg.initDataUnsafe?.user;
+
+    const userBox = document.getElementById('user');
+
+    if (userData) {
+      userBox.innerHTML = `
+        👋 Привет, <b>${userData.first_name}${userData.last_name ? ' ' + userData.last_name : ''}</b><br>
+        <small>ID: ${userData.id}</small><br>
+        <button class="btn" onclick="alert('Тут позже будет оплата подписки')">У меня нет подписки</button>
+      `;
+    } else {
+      userBox.innerHTML = `
+        Не получилось получить данные из Telegram.<br>
+        Открой через бота.
+      `;
+    }
+
+    // 2. Пока сделаем список партнёров прямо в коде
+    const partners = [
+      {
+        title: 'Автомойка «Clean City»',
+        address: 'Алматы, мкр. Думан',
+        discount: '-15% на все услуги',
+        conditions: 'Пн–Вс, 09:00–21:00'
+      },
+      {
+        title: 'Кофейня «BrewTime»',
+        address: 'Алматы, Самал-2',
+        discount: '-20% на напитки',
+        conditions: 'не суммируется с акциями'
+      },
+      {
+        title: 'СТО «TurboServis»',
+        address: 'Алматы, Рыскулова 123',
+        discount: '-10% на работы',
+        conditions: 'по подписке Qdeal'
+      }
+    ];
+
+    const partnersBox = document.getElementById('partners');
+
+    partners.forEach((p) => {
+      const div = document.createElement('div');
+      div.className = 'partner';
+      div.innerHTML = `
+        <div class="partner-title">${p.title}</div>
+        <div class="partner-extra">${p.address}</div>
+        <div class="badge">${p.discount}</div>
+        <div class="partner-extra" style="margin-top:4px">${p.conditions}</div>
+      `;
+      partnersBox.appendChild(div);
+    });
+  </script>
+</body>
+</html>
